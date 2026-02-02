@@ -10,14 +10,15 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain.tools import tool
 from typing import Literal
 from langchain.agents import create_agent
+from langchain_core.messages import HumanMessage, AIMessage
 
 
 load_dotenv()
 # os.environ["LANGSMITH_TRACING"] = "true"
 # os.environ["LANGSMITH_API_KEY"] = getpass.getpass()
-
+#1 setup model
 model = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash-lite",
+    model="gemini-2.5-flash",
     safety_settings={
         HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.BLOCK_NONE,
         HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.BLOCK_NONE,
@@ -25,6 +26,8 @@ model = ChatGoogleGenerativeAI(
         HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.BLOCK_NONE,
     }
 )
+
+#2 setup embeddings & vector store
 embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-mpnet-base-v2")
 vector_store = InMemoryVectorStore(embeddings)
 
@@ -64,6 +67,8 @@ def retrieve_context(query: str):
     return serialized, retrieved_docs
 
 tools = [retrieve_context]
+
+#3 Create the agent (The standard way)
 # If desired, specify custom instructions
 prompt = (
     "You have access to a tool that retrieves context from a blog post. "
@@ -71,19 +76,26 @@ prompt = (
 )
 agent = create_agent(model, tools, system_prompt=prompt)
 
-query = (
-    "What is the standard method for Task Decomposition?\n\n"
-    "Once you get the answer, look up common extensions of that method. Don't copy paste. but do reply if that is the case."
-)
+# 4 Use while loop
+chat_history = []
 
-print("--- Streaming Output ---")
-for event in agent.stream(
-    {"messages": [{"role": "user", "content": query}]},
-    stream_mode="values",
-):
-    message = event["messages"][-1]
-    message.pretty_print()
+print("--- Chat Loop Started (Type 'q' to quit) ---")
+
+while True:
+    user_input = input("\nYou: ")
+    if user_input.lower() in ["q", "quit", "exit"]:
+        print("Goodbye!")
+        break
+
+    # Add user message to history
+    chat_history.append(HumanMessage(content=user_input))
+
+    # Run the agent with the full history
+    response = agent.invoke({"messages": chat_history})
     
-    # Check for hidden metadata if content is empty
-    if hasattr(message, "response_metadata"):
-        print(f"Debug Metadata: {message.response_metadata}")
+    # Get the AI's answer (it's the last message in the returned list)
+    ai_message = response["messages"][-1]
+    print(f"Agent: {ai_message.content}")
+    
+    # Add AI message to history so it remembers next time
+    chat_history.append(ai_message)
